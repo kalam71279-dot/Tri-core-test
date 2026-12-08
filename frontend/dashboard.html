@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#17191b" />
   <title>Tri-Core | Dashboard</title>
-  <link rel="stylesheet" href="dashboard.css?v=5" />
+  <link rel="stylesheet" href="dashboard.css?v=6" />
+  <style>
+    body.auth-pending .dashboard-main { visibility: hidden; }
+    body.auth-required .dashboard-main { display: none; }
+    body.auth-required .dashboard-topbar > :not(.topbar-actions) { visibility: hidden; }
+  </style>
 </head>
 <body>
   <header class="dashboard-topbar">
@@ -29,7 +34,14 @@
         </select>
       </label>
       <button class="icon-button" type="button" title="Tri-Core compiler tools" aria-label="Tri-Core compiler tools">⠿</button>
-      <div class="avatar" aria-label="Tri-Core user">TC</div>
+      <div class="profile-area">
+        <button id="profile-button" class="avatar" type="button" aria-label="Open profile menu" aria-expanded="false">TC</button>
+        <div id="profile-menu" class="profile-menu" hidden>
+          <p id="profile-menu-label" class="profile-menu-label">Not signed in</p>
+          <button id="profile-open" type="button">Sign in / Create account</button>
+          <button id="profile-signout" type="button" hidden>Sign out</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -60,7 +72,7 @@
       <button id="new-notebook" class="button button-primary" type="button"><span aria-hidden="true">＋</span> New notebook</button>
       <button id="upload-notebook" class="button button-secondary" type="button"><span aria-hidden="true">↑</span> Upload source</button>
       <input id="source-upload" type="file" accept=".c,.cpp,.java,.h,.hpp,.txt" hidden />
-      <span class="launch-hint">Your work is saved in this browser</span>
+      <span class="launch-hint">Your work is saved to your account</span>
     </section>
 
     <div class="section-heading featured-heading">
@@ -139,6 +151,43 @@
     <footer class="dashboard-footer"><span class="footer-mark">TC</span> Tri-Core Compiler Workbench <span>·</span> Learn by building.</footer>
   </main>
 
+  <dialog id="profile-dialog" class="profile-dialog" aria-labelledby="profile-title">
+    <div class="profile-dialog-head">
+      <div><p class="eyebrow">TRI-CORE ACCOUNT</p><h2 id="profile-title">Your profile</h2></div>
+      <button id="profile-close" class="profile-close" type="button" aria-label="Close">×</button>
+    </div>
+    <p id="profile-message" class="profile-message" role="status" aria-live="polite"></p>
+
+    <section id="auth-section" class="profile-section">
+      <button id="google-signin" class="profile-button profile-button-google" type="button">Continue with Google</button>
+      <div class="profile-divider"><span>or use email</span></div>
+      <form id="auth-form" class="profile-form">
+        <label id="signup-name-field" hidden>Display name<input id="signup-name" type="text" autocomplete="name" maxlength="60" /></label>
+        <label>Email<input id="auth-email" type="email" autocomplete="email" required /></label>
+        <label>Password<input id="auth-password" type="password" autocomplete="current-password" minlength="6" required /></label>
+        <button id="auth-submit" class="profile-button" type="submit">Sign in</button>
+      </form>
+      <button id="auth-mode-toggle" class="profile-link" type="button">New here? Create an account</button>
+    </section>
+
+    <section id="signed-in-section" class="profile-section" hidden>
+      <div class="profile-photo-row">
+        <div id="profile-preview" class="profile-preview">TC</div>
+        <label class="profile-photo-picker">Choose photo<input id="profile-photo" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      </div>
+      <form id="profile-form" class="profile-form">
+        <label>Display name<input id="profile-name" type="text" autocomplete="name" maxlength="60" /></label>
+        <label>Email<input id="profile-email" type="email" disabled /></label>
+        <button class="profile-button" type="submit">Save profile</button>
+      </form>
+      <small class="profile-help">Profile photos must be PNG, JPG, or WebP and no larger than 2 MB.</small>
+    </section>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js?v=1"></script>
+  <script src="supabase-client.js?v=1"></script>
+  <script src="dashboard-auth.js?v=1"></script>
   <script src="dashboard.js?v=3"></script>
 </body>
 </html>

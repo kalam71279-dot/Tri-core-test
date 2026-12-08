@@ -1,15 +1,18 @@
 """FastAPI backend server for the Tri-Core Multi-Language Compiler."""
 
 from io import BytesIO
+import os
 from pathlib import Path
 import re
 from zipfile import ZIP_DEFLATED, ZipFile
 from typing import Literal
-from fastapi import FastAPI, Response
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from compiler.pipeline import compile_and_run
 from examples import EXAMPLES
@@ -20,12 +23,39 @@ app = FastAPI(
     version="1.0.0",
 )
 
+allowed_origins = [origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+async def require_authenticated_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict:
+    """Validate the caller's Supabase access token before exposing user APIs."""
+    supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    supabase_key = os.getenv("SUPABASE_ANON_KEY", "")
+    if not supabase_url or not supabase_key:
+        raise HTTPException(status_code=503, detail="Authentication is not configured on the server.")
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Sign in is required.", headers={"WWW-Authenticate": "Bearer"})
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                f"{supabase_url}/auth/v1/user",
+                headers={"apikey": supabase_key, "Authorization": f"Bearer {credentials.credentials}"},
+            )
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail="Authentication service is temporarily unavailable.") from error
+    if response.status_code != 200:
+        raise HTTPException(status_code=401, detail="Your session is invalid or expired.", headers={"WWW-Authenticate": "Bearer"})
+    return response.json()
 
 
 class CompileRequest(BaseModel):
@@ -91,12 +121,12 @@ def health_check() -> dict:
 
 
 @app.get("/api/examples")
-def get_examples() -> dict:
+def get_examples(_user: dict = Depends(require_authenticated_user)) -> dict:
     return EXAMPLES
 
 
 @app.post("/api/compile")
-def compile_code(req: CompileRequest) -> dict:
+def compile_code(req: CompileRequest, _user: dict = Depends(require_authenticated_user)) -> dict:
     return compile_and_run(
         source_code=req.source,
         language=req.language,
@@ -106,7 +136,7 @@ def compile_code(req: CompileRequest) -> dict:
 
 
 @app.post("/api/download-project")
-def download_project(req: ProjectDownloadRequest) -> Response:
+def download_project(req: ProjectDownloadRequest, _user: dict = Depends(require_authenticated_user)) -> Response:
     archive_bytes, archive_name = build_project_archive(req)
     return Response(
         content=archive_bytes,

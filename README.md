@@ -2,7 +2,7 @@
 
 **Tri-Core** is an educational multi-language compiler and interactive web IDE built from scratch using classic **Compiler Construction** principles—without wrapping external compilers (`gcc`, `g++`, or `javac`).
 
-The browser workbench presents a notebook-style page with addable code cells. Each cell runs independently and keeps its output directly below its editor; add more cells with **Add code cell**. Each cell should contain a complete program with a `main` entry point. Source and language are saved locally in the current browser; compilation runs with optimization enabled. Programs request stdin in their own output cell when needed. Each cell’s compiler artifacts are available in its collapsed **Compiler details** disclosure, beside that cell’s execution statistics.
+The browser workbench presents a notebook-style page with addable code cells. Each cell runs independently and keeps its output directly below its editor; add more cells with **Add code cell**. Each cell should contain a complete program with a `main` entry point. Sign-in is required before opening the compiler. Notebook source, project metadata, and the latest compiler results are saved to the signed-in user's Supabase account; Row Level Security isolates each user's notebooks. The browser keeps a local recovery cache, and older browser drafts are imported after sign-in. Programs request stdin in their own output cell when needed. Each cell’s compiler artifacts are available in its collapsed **Compiler details** disclosure, beside that cell’s execution statistics.
 
 ## Compiler Architecture (6 Phases)
 
@@ -31,10 +31,28 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r backend\requirements.txt
 # Install Flex (win_flex), Bison (win_bison), and GCC, and make them available on PATH.
+$env:SUPABASE_URL = "https://YOUR_PROJECT_ID.supabase.co"
+$env:SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY"
 python -m uvicorn main:app --app-dir backend --reload --port 8000
 ```
 
-Then open **http://127.0.0.1:8000** in your browser. The Tri-Core dashboard opens first; choose **New notebook** or a starter example to launch the compiler workbench. The workbench remains directly available at **http://127.0.0.1:8000/index.html**.
+Before starting the app, configure the Supabase project as described below and run `supabase/schema.sql` in its SQL Editor. The public URL/key in `frontend/supabase-config.js` must reference the same project. Open **http://127.0.0.1:8000**; the dashboard opens first. The workbench is also available at **http://127.0.0.1:8000/index.html**, but requires a valid session.
+
+## Supabase Authentication and Notebook Storage
+
+1. In Supabase **Authentication → Providers**, enable Google and add the OAuth Client ID/secret from Google Cloud. In Google Cloud, register the Supabase Auth callback URL shown by the provider settings.
+2. Set the Supabase **Site URL** to the production app URL and add the exact local, production, custom-domain, and approved preview URLs to **Redirect URLs**. Do not allow arbitrary redirects.
+3. Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor. It creates the `notebooks` table with Row Level Security policies limiting each authenticated user to their own rows.
+4. Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` as backend environment variables. The anon/publishable key is intended for public client use; **never use a service-role key** in the frontend or these variables.
+5. Keep `frontend/supabase-config.js` synchronized with the same project URL and publishable key. This file only contains public browser configuration.
+
+The API validates bearer tokens against Supabase before serving compiler, examples, or project-download endpoints. Missing backend auth configuration fails closed. `/api/health` remains public for deployment health checks.
+
+## Deploy to Vercel
+
+Import the repository into Vercel with the repository root as the project root. The included [`vercel.json`](vercel.json) builds the static frontend and routes `/api/*` to the FastAPI function in [`api/index.py`](api/index.py). Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Vercel Project Settings → Environment Variables, run the Supabase SQL setup above, and deploy. Vercel's Python function uses the compatibility lexer when Flex/GCC are unavailable; the compiler's parser, optimizer, VM, API contracts, and output format are unchanged. Function duration is bounded by the Vercel plan and the configured 60-second maximum.
+
+For container hosts, the existing Docker deployment remains supported. Docker continues to install Flex, Bison, and GCC and uses the native lexer when available. Set the same two Supabase environment variables on the container service.
 
 ## Run Tests
 
@@ -42,7 +60,7 @@ Then open **http://127.0.0.1:8000** in your browser. The Tri-Core dashboard open
 python -m unittest discover -s G:\Tri-core\tests -v
 ```
 
-## Deploy as a Website
+## Deploy with Docker
 
 Because FastAPI serves both the `/api/compile` backend and the `frontend/` static IDE on a single port, you can deploy this repository directly to **Render**, **Railway**, **Fly.io**, or any Docker host using the included `Dockerfile`:
 

@@ -23,7 +23,7 @@ const LANGUAGE_OPTIONS = new Set(["c", "cpp", "java"]);
 const LANGUAGE_EXTENSIONS = { c: ".c", cpp: ".cpp", java: ".java" };
 const requestedLanguage = new URLSearchParams(window.location.search).get("language");
 const notebookUrlParams = new URLSearchParams(window.location.search);
-const requestedNotebookId = notebookUrlParams.get("notebookId");
+let requestedNotebookId = notebookUrlParams.get("notebookId");
 const isNewNotebook = notebookUrlParams.get("new") === "1";
 const THEME_STORAGE_KEY = "tri-core-theme-v1";
 
@@ -61,6 +61,7 @@ let cellCounter = 1;
 let activeLanguage = langSelect.value;
 let activeEditor = editor;
 const cellRuntime = new WeakMap();
+let cloudSaveQueue = Promise.resolve();
 
 function setFileManagerExpanded(expanded) {
   fileManager.classList.toggle("is-expanded", expanded);
@@ -215,30 +216,58 @@ function getCellRuntime(cell) {
   return cellRuntime.get(cell);
 }
 
-function persistDraft(language = langSelect.value) {
+async function persistDraft(language = langSelect.value) {
   const cells = [...cellsContainer.querySelectorAll(".notebook-cell")];
   const sources = cells.map((cell) => cell.querySelector(".code-editor").value);
   const fileNames = cells.map((cell, index) => cell.dataset.fileName || defaultSourceFilename(index + 1));
   const projectName = normalizedProjectName();
   const activeCell = activeEditor?.closest(".notebook-cell");
   const activeCellIndex = Math.max(0, cells.indexOf(activeCell));
+  const results = cells.map((cell) => {
+    const runtime = getCellRuntime(cell);
+    return {
+      executions: runtime.executions,
+      output: runtime.currentProgramOutput,
+      compilerData: runtime.compilerData,
+      stdinBuffer: runtime.stdinBuffer,
+      inputEchoes: runtime.inputEchoes,
+    };
+  });
+  const document = {
+    language,
+    sources,
+    fileNames,
+    projectName,
+    activeCellIndex,
+    results,
+    modifiedAt: Date.now(),
+    notebookId: requestedNotebookId,
+  };
   try {
-    localStorage.setItem(languageDraftKey(language), JSON.stringify({
-      language,
-      sources,
-      fileNames,
-      projectName,
-      activeCellIndex,
-      modifiedAt: Date.now(),
-      ...(requestedNotebookId ? { notebookId: requestedNotebookId } : {}),
-    }));
+    localStorage.setItem(languageDraftKey(language), JSON.stringify(document));
     if (!requestedNotebookId) {
       localStorage.setItem(ACTIVE_LANGUAGE_KEY, language);
     }
-    draftStatus.textContent = "Changes are saved in this browser";
+    draftStatus.textContent = "Saving to your account…";
   } catch (err) {
-    draftStatus.textContent = "Draft could not be saved in this browser";
+    draftStatus.textContent = "Local notebook cache is unavailable";
   }
+  if (!requestedNotebookId || !window.TRI_CORE_USER || !window.TRI_CORE_SUPABASE_CLIENT) return;
+  const client = window.TRI_CORE_SUPABASE_CLIENT;
+  const userId = window.TRI_CORE_USER.id;
+  cloudSaveQueue = cloudSaveQueue.then(async () => {
+    const { error } = await client.from("notebooks").upsert({
+      id: requestedNotebookId,
+      user_id: userId,
+      document,
+      modified_at: new Date(document.modifiedAt).toISOString(),
+    }, { onConflict: "id" });
+    if (error) throw error;
+    draftStatus.textContent = "Saved to your account";
+  }).catch((error) => {
+    draftStatus.textContent = `Cloud save failed: ${error.message}`;
+  });
+  await cloudSaveQueue;
 }
 
 function flushPendingDraft() {
@@ -304,10 +333,45 @@ function restoreDraft() {
       activeEditor = targetEd;
     }
     renderFileList();
+    restoreCompilerResults(saved.results, cells);
     return true;
   } catch (err) {
     return false;
   }
+}
+
+function restoreCompilerResults(results, cells) {
+  if (!Array.isArray(results)) return;
+  results.forEach((savedResult, index) => {
+    const cell = cells[index];
+    if (!cell || !savedResult) return;
+    const runtime = getCellRuntime(cell);
+    runtime.executions = Number(savedResult.executions) || 0;
+    runtime.currentProgramOutput = savedResult.output || "";
+    runtime.compilerData = savedResult.compilerData || null;
+    runtime.stdinBuffer = savedResult.stdinBuffer || "";
+    runtime.inputEchoes = Array.isArray(savedResult.inputEchoes) ? savedResult.inputEchoes : [];
+    if (!runtime.compilerData && !runtime.currentProgramOutput) return;
+
+    const outputCell = cell.querySelector(".output-cell");
+    const details = cell.querySelector(".cell-inspector");
+    const execStats = cell.querySelector(".exec-stats");
+    outputCell.classList.remove("hidden");
+    cell.querySelector(".execution-count").textContent = `Run ${runtime.executions}`;
+    if (runtime.compilerData) {
+      renderCompilerDetails(details, runtime.compilerData);
+      if (runtime.compilerData.success) {
+        renderConsoleTranscript(cell, runtime.currentProgramOutput || "(program produced no output)", runtime);
+        const stats = runtime.compilerData.execution_stats || {};
+        execStats.innerHTML = `<div class="stat-chip">VM Instructions Executed: <strong>${stats.instructions_executed ?? 0}</strong></div><div class="stat-chip">Assembly Size: <strong>${stats.assembly_size ?? 0} ops</strong></div>`;
+      } else {
+        const errors = (runtime.compilerData.errors || []).map((item) => `[${String(item.phase || "compiler").toUpperCase()}] Line ${item.line}:${item.column} - ${item.message}`);
+        cell.querySelector(".console-text").textContent = errors.join("\n") || runtime.currentProgramOutput;
+      }
+    } else {
+      cell.querySelector(".console-text").textContent = runtime.currentProgramOutput;
+    }
+  });
 }
 
 // --- Syntax Highlighting ---
@@ -793,7 +857,10 @@ async function downloadProjectFolder() {
   try {
     const response = await fetch(`${API_BASE}/api/download-project`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${window.TRI_CORE_ACCESS_TOKEN}`,
+      },
       body: JSON.stringify({
         language: activeLanguage,
         project_name: projectName,
@@ -1247,7 +1314,10 @@ async function compileAndRun(cell, { resumeInput = false } = {}) {
   try {
     const res = await fetch(`${API_BASE}/api/compile`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${window.TRI_CORE_ACCESS_TOKEN}`,
+      },
       body: JSON.stringify({
         language: langSelect.value,
         source: cell.querySelector(".code-editor").value,
@@ -1289,25 +1359,55 @@ async function compileAndRun(cell, { resumeInput = false } = {}) {
     consoleText.textContent = err.message || "The compiler request could not be completed.";
   } finally {
     runButton.disabled = false;
+    saveDraft(activeLanguage);
   }
 }
 
-const hasRestoredDraft = restoreDraft();
-activeLanguage = langSelect.value;
-if (!hasRestoredDraft) {
-  activeEditor = editor;
-  editor.value = "";
-  projectNameInput.value = "untitled_project";
-  updateCellFilename(firstCell, defaultSourceFilename(1), false);
-  updateEditorViews(editor, !isNewNotebook);
-  updateCursorPos(editor);
+async function initializeWorkbench() {
+  const client = window.TRI_CORE_SUPABASE_CLIENT;
+  if (!client || !window.TRI_CORE_USER) throw new Error("Sign in is required to open the compiler.");
+  if (!requestedNotebookId) {
+    requestedNotebookId = globalThis.crypto?.randomUUID?.() || `nb-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    notebookUrlParams.set("notebookId", requestedNotebookId);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${notebookUrlParams.toString()}`);
+  }
+
+  let cloudDocumentFound = false;
+  if (!isNewNotebook) {
+    const { data, error } = await client.from("notebooks").select("document").eq("id", requestedNotebookId).maybeSingle();
+    if (error) throw new Error(`Cloud notebook storage is unavailable: ${error.message}`);
+    if (data?.document) {
+      cloudDocumentFound = true;
+      const document = { ...data.document, notebookId: requestedNotebookId };
+      const storageLanguage = LANGUAGE_OPTIONS.has(document.language) ? document.language : (requestedLanguage || "c");
+      localStorage.setItem(languageDraftKey(storageLanguage), JSON.stringify(document));
+    }
+  }
+
+  // Only restore cached contents when the cloud row was confirmed for this user.
+  // Browser storage is shared across accounts on the same device.
+  const hasRestoredDraft = cloudDocumentFound ? restoreDraft() : false;
+  activeLanguage = langSelect.value;
+  if (!hasRestoredDraft) {
+    activeEditor = editor;
+    editor.value = "";
+    projectNameInput.value = "untitled_project";
+    updateCellFilename(firstCell, defaultSourceFilename(1), false);
+    updateEditorViews(editor, !isNewNotebook);
+    updateCursorPos(editor);
+  }
+  renderFileList();
+  activeEditor.focus();
+  if (!cloudDocumentFound) await persistDraft(activeLanguage);
+  if (isNewNotebook) {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("new");
+    window.history.replaceState(window.history.state, "", cleanUrl);
+  }
+  window.TRI_CORE_WORKBENCH_READY?.();
 }
-renderFileList();
-activeEditor.focus();
-if (isNewNotebook) {
-  // Consume the one-time "new" flag so a reload restores this notebook instead of clearing it.
-  persistDraft(activeLanguage);
-  const cleanUrl = new URL(window.location.href);
-  cleanUrl.searchParams.delete("new");
-  window.history.replaceState(window.history.state, "", cleanUrl);
-}
+
+initializeWorkbench().catch((error) => {
+  const gateMessage = document.getElementById("auth-gate-message");
+  if (gateMessage) gateMessage.textContent = error.message || "Cloud notebook initialization failed.";
+});

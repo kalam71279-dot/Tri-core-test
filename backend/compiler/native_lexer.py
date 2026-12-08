@@ -31,8 +31,13 @@ def _native_lexer_path() -> Path:
     compiler = _find_tool("gcc", "clang")
     lexer_source = _PHASE_DIR / "lexer.l"
     driver_source = _PHASE_DIR / "lexer_driver.c"
+    compile_flags = ["-std=c11", "-D_POSIX_C_SOURCE=200809L", "-O2"]
     digest = hashlib.sha256(
-        lexer_source.read_bytes() + driver_source.read_bytes() + flex.encode() + compiler.encode()
+        lexer_source.read_bytes()
+        + driver_source.read_bytes()
+        + flex.encode()
+        + compiler.encode()
+        + " ".join(compile_flags).encode()
     ).hexdigest()[:20]
     build_dir = Path(tempfile.gettempdir()) / "tri-core-native" / digest
     executable = build_dir / ("lexer.exe" if os.name == "nt" else "lexer")
@@ -53,7 +58,7 @@ def _native_lexer_path() -> Path:
         if flex_result.returncode:
             raise RuntimeError(f"Flex failed to build the native lexer: {flex_result.stderr.strip()}")
         compile_result = subprocess.run(
-            [compiler, "-std=c11", "-O2", "-o", str(executable), str(driver_source), str(generated_source)],
+            [compiler, *compile_flags, "-o", str(executable), str(driver_source), str(generated_source)],
             capture_output=True,
             text=True,
             check=False,
@@ -73,9 +78,18 @@ def tokenize(source_code: str, language: str = "c") -> list[dict[str, Any]]:
     if normalized_language not in _KEYWORD_LANGUAGES:
         raise CompilerException("lexer", f"Unsupported language: {language}", 1, 1)
 
+    try:
+        lexer_path = _native_lexer_path()
+    except RuntimeError:
+        # Serverless runtimes may not include a system Flex/GCC toolchain.
+        # The reference lexer preserves the same token contract without changing later phases.
+        from .compatibility_phases.lexer import tokenize as reference_tokenize
+
+        return reference_tokenize(source_code, normalized_language)
+
     source_bytes = source_code.encode("utf-8")
     process = subprocess.run(
-        [str(_native_lexer_path()), normalized_language],
+        [str(lexer_path), normalized_language],
         input=source_bytes,
         capture_output=True,
         check=False,

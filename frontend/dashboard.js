@@ -1,5 +1,6 @@
 const THEME_STORAGE_KEY = "tri-core-theme-v1";
 const DRAFT_STORAGE_KEY = "tri-core-notebook-draft-v1";
+const LOCAL_IMPORT_OWNER_KEY = "tri-core-notebook-import-owner-v1";
 const LANGUAGES = ["c", "cpp", "java"];
 const EXTENSIONS = { c: ".c", cpp: ".cpp", java: ".java" };
 const themeSelect = document.getElementById("dashboard-theme");
@@ -9,6 +10,8 @@ const searchEmpty = document.getElementById("search-empty");
 const recentCaption = document.getElementById("recent-caption");
 const featureCards = [...document.querySelectorAll("[data-example]")];
 const allFeatureCards = [...document.querySelectorAll(".feature-card")];
+let cloudDrafts = null;
+let cloudMode = false;
 
 function setTheme(theme, persist = true) {
   const selectedTheme = theme === "light" ? "light" : "dark";
@@ -33,6 +36,7 @@ setTheme(savedTheme, false);
 themeSelect.addEventListener("change", () => setTheme(themeSelect.value));
 
 function readDrafts() {
+  if (cloudMode) return [...(cloudDrafts || [])].sort((a, b) => b.modifiedAt - a.modifiedAt);
   const drafts = [];
   const seenLanguages = new Set();
   const seenNotebooks = new Set();
@@ -189,7 +193,7 @@ function renderRecent() {
   searchEmpty.hidden = !(query && drafts.length === 0 && visibleExamples === 0);
 }
 
-function persistDraft(language, projectName, filename, source) {
+async function persistDraft(language, projectName, filename, source) {
   const notebookId = createNotebookId();
   const draft = {
     language,
@@ -200,7 +204,88 @@ function persistDraft(language, projectName, filename, source) {
     modifiedAt: Date.now(),
   };
   localStorage.setItem(`${DRAFT_STORAGE_KEY}-notebook-${notebookId}-${language}`, JSON.stringify(draft));
+  const client = window.TRI_CORE_SUPABASE_CLIENT;
+  const user = window.TRI_CORE_AUTH_USER;
+  if (!client || !user) throw new Error("Sign in is required to save a notebook.");
+  const { error } = await client.from("notebooks").insert({
+    id: notebookId,
+    user_id: user.id,
+    document: draft,
+    modified_at: new Date(draft.modifiedAt).toISOString(),
+  });
+  if (error) throw new Error(`Notebook could not be saved to your account: ${error.message}`);
   return notebookId;
+}
+
+function collectLocalDraftDocuments() {
+  const documents = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(DRAFT_STORAGE_KEY)) continue;
+    try {
+      const document = JSON.parse(localStorage.getItem(key) || "null");
+      if (!document || (!Array.isArray(document.sources) && typeof document.source !== "string")) continue;
+      const language = LANGUAGES.includes(document.language) ? document.language : "c";
+      const notebookId = String(document.notebookId || `legacy-${key.slice(DRAFT_STORAGE_KEY.length)}-${language}`);
+      const sources = Array.isArray(document.sources) ? document.sources : [document.source || ""];
+      const fileNames = Array.isArray(document.fileNames) ? document.fileNames : [document.filename || `main${EXTENSIONS[language]}`];
+      documents.push({
+        id: notebookId,
+        document: {
+          ...document,
+          notebookId,
+          language,
+          projectName: String(document.projectName || "untitled_project"),
+          sources,
+          fileNames,
+          modifiedAt: Number(document.modifiedAt) || Date.now(),
+        },
+      });
+    } catch (error) {
+      // Ignore malformed browser drafts and import other valid notebooks.
+    }
+  }
+  return documents;
+}
+
+async function loadCloudDrafts(client, user) {
+  cloudMode = true;
+  cloudDrafts = null;
+  renderRecent();
+  const { data, error } = await client.from("notebooks")
+    .select("id, document, modified_at")
+    .eq("user_id", user.id)
+    .order("modified_at", { ascending: false });
+  if (error) {
+    recentCaption.textContent = `Cloud notebooks unavailable: ${error.message}`;
+    return;
+  }
+
+  if (window.TRI_CORE_AUTH_USER?.id !== user.id) return;
+  const rows = data || [];
+  const savedIds = new Set(rows.map((row) => row.id));
+  let importOwner = "";
+  try { importOwner = localStorage.getItem(LOCAL_IMPORT_OWNER_KEY) || ""; } catch (error) { /* local storage can be disabled */ }
+  const mayImportLocalDrafts = !importOwner || importOwner === user.id;
+  const imports = mayImportLocalDrafts ? collectLocalDraftDocuments().filter((item) => !savedIds.has(item.id)) : [];
+  for (const item of imports) {
+    const { error: importError } = await client.from("notebooks").insert({
+      id: item.id,
+      user_id: user.id,
+      document: item.document,
+      modified_at: new Date(item.document.modifiedAt).toISOString(),
+    });
+    if (!importError) rows.push({ id: item.id, document: item.document, modified_at: new Date(item.document.modifiedAt).toISOString() });
+  }
+  cloudDrafts = rows.map((row) => {
+    const document = row.document || {};
+    const language = LANGUAGES.includes(document.language) ? document.language : "c";
+    return normalizeDraft({ ...document, modifiedAt: document.modifiedAt || Date.parse(row.modified_at) }, language, row.id);
+  });
+  if (!importOwner) {
+    try { localStorage.setItem(LOCAL_IMPORT_OWNER_KEY, user.id); } catch (error) { /* Cloud notebooks remain usable without local storage */ }
+  }
+  renderRecent();
 }
 
 function createNotebookId() {
@@ -241,8 +326,12 @@ document.getElementById("source-upload").addEventListener("change", async (event
   const language = extension === "java" ? "java" : ["cpp", "hpp"].includes(extension) ? "cpp" : "c";
   const source = await file.text();
   const stem = file.name.replace(/\.[^.]+$/, "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim() || "untitled";
-  const notebookId = persistDraft(language, stem, `${stem}${EXTENSIONS[language]}`, source);
-  window.location.href = buildNotebookUrl(language, notebookId);
+  try {
+    const notebookId = await persistDraft(language, stem, `${stem}${EXTENSIONS[language]}`, source);
+    window.location.href = buildNotebookUrl(language, notebookId);
+  } catch (error) {
+    recentCaption.textContent = error.message;
+  }
 });
 
 const EXAMPLES = {
@@ -267,11 +356,15 @@ const EXAMPLES = {
 };
 
 featureCards.forEach((card) => {
-  card.addEventListener("click", () => {
+  card.addEventListener("click", async () => {
     const example = EXAMPLES[card.dataset.example];
     if (!example) return;
-    const notebookId = persistDraft(example.language, example.title, example.filename, example.source);
-    window.location.href = buildNotebookUrl(example.language, notebookId);
+    try {
+      const notebookId = await persistDraft(example.language, example.title, example.filename, example.source);
+      window.location.href = buildNotebookUrl(example.language, notebookId);
+    } catch (error) {
+      recentCaption.textContent = error.message;
+    }
   });
 });
 
@@ -284,3 +377,9 @@ document.addEventListener("keydown", (event) => {
 });
 
 renderRecent();
+document.addEventListener("tri-core-auth-state", (event) => {
+  if (event.detail?.user && event.detail?.client) loadCloudDrafts(event.detail.client, event.detail.user);
+});
+if (window.TRI_CORE_AUTH_USER && window.TRI_CORE_SUPABASE_CLIENT) {
+  loadCloudDrafts(window.TRI_CORE_SUPABASE_CLIENT, window.TRI_CORE_AUTH_USER);
+}

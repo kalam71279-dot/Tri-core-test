@@ -1061,7 +1061,7 @@ function renderTokens(details, tokens, query = "") {
     : tokens;
 
   details.querySelector(".badge-tokens").textContent = tokens.length;
-  details.querySelector(".tokens-tbody").innerHTML = filtered
+  details.querySelector(".tokens-tbody").innerHTML = filtered.length ? filtered
     .map(
       (t, i) => `
       <tr>
@@ -1072,7 +1072,7 @@ function renderTokens(details, tokens, query = "") {
         <td>${t.column}</td>
       </tr>`
     )
-    .join("");
+    .join("") : `<tr><td colspan="5" class="muted">${tokens.length ? "No tokens match this filter." : "No tokens were produced."}</td></tr>`;
 }
 
 function renderASTNode(node, label = "") {
@@ -1103,7 +1103,7 @@ function renderASTNode(node, label = "") {
 
 function renderSymbols(details, symbols) {
   details.querySelector(".badge-symbols").textContent = symbols.length;
-  details.querySelector(".symbols-tbody").innerHTML = symbols
+  details.querySelector(".symbols-tbody").innerHTML = symbols.length ? symbols
     .map(
       (s) => `
       <tr>
@@ -1114,7 +1114,39 @@ function renderSymbols(details, symbols) {
         <td>${s.line}</td>
       </tr>`
     )
-    .join("");
+    .join("") : `<tr><td colspan="5" class="muted">No symbols were produced.</td></tr>`;
+}
+
+const compilerPhases = [
+  ["lexical", "Lexical analysis"],
+  ["syntax", "Syntax analysis"],
+  ["semantic", "Semantic analysis"],
+  ["ir", "Intermediate representation"],
+  ["optimize", "Optimization"],
+  ["codegen", "Code generation"],
+];
+
+function renderPipeline(details, data) {
+  const statuses = data.phase_status || {};
+  const failedPhase = ({ lexer: "lexical", parser: "syntax", semantic: "semantic", ir: "ir", optimizer: "optimize", codegen: "codegen" })[data.phase_failed];
+  const failedIndex = compilerPhases.findIndex(([phase]) => phase === failedPhase);
+  const inferred = (phase, index) => {
+    if (statuses[phase]) return statuses[phase];
+    if (failedPhase === phase) return "failed";
+    if (data.success || (failedIndex !== -1 && index < failedIndex)) return "completed";
+    return "not-run";
+  };
+  details.querySelector(".phase-status-grid").innerHTML = compilerPhases.map(([phase, label], index) => {
+    const status = inferred(phase, index);
+    return `<div class="phase-status-card phase-${escapeHtml(status)}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(status.replace("-", " "))}</strong></div>`;
+  }).join("");
+
+  const diagnosticBox = details.querySelector(".phase-diagnostics");
+  const errors = data.errors || [];
+  diagnosticBox.classList.toggle("hidden", errors.length === 0);
+  diagnosticBox.innerHTML = errors.map((error) =>
+    `<div><strong>${escapeHtml(error.phase || "Compiler")} error</strong> · Line ${Number(error.line) || 1}:${Number(error.column) || 1} — ${escapeHtml(error.message || "Unknown error")}</div>`
+  ).join("");
 }
 
 function renderIR(details, data) {
@@ -1131,6 +1163,7 @@ function renderIR(details, data) {
 }
 
 function renderCompilerDetails(details, data) {
+  renderPipeline(details, data);
   renderTokens(details, data.tokens || [], details.querySelector(".token-filter").value);
   details.querySelector(".ast-tree").innerHTML = data.ast
     ? renderASTNode(data.ast)
@@ -1329,6 +1362,7 @@ async function compileAndRun(cell, { resumeInput = false } = {}) {
   runtime.executions += 1;
   runButton.disabled = true;
   outputCell.classList.remove("hidden");
+  details.open = true;
   executionCount.textContent = `Run ${runtime.executions}`;
   interactiveBox.classList.add("hidden");
 

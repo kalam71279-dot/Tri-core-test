@@ -402,9 +402,27 @@ document.addEventListener("keydown", (event) => {
 });
 
 renderRecent();
+
+function refreshAuthenticatedNotebooks() {
+  if (window.TRI_CORE_AUTH_USER && window.TRI_CORE_SUPABASE_CLIENT) {
+    loadCloudDrafts(window.TRI_CORE_SUPABASE_CLIENT, window.TRI_CORE_AUTH_USER);
+  }
+}
+
 document.addEventListener("tri-core-auth-state", (event) => {
   if (event.detail?.user && event.detail?.client) loadCloudDrafts(event.detail.client, event.detail.user);
 });
-if (window.TRI_CORE_AUTH_USER && window.TRI_CORE_SUPABASE_CLIENT) {
-  loadCloudDrafts(window.TRI_CORE_SUPABASE_CLIENT, window.TRI_CORE_AUTH_USER);
+
+try {
+  const notebookChannel = new BroadcastChannel("tri-core-notebooks");
+  notebookChannel.addEventListener("message", (event) => {
+    if (event.data?.type === "notebook-saved") refreshAuthenticatedNotebooks();
+  });
+} catch (error) {
+  // BroadcastChannel is optional for browsers where it is unavailable.
 }
+
+window.addEventListener("focus", refreshAuthenticatedNotebooks);
+window.addEventListener("pageshow", refreshAuthenticatedNotebooks);
+
+refreshAuthenticatedNotebooks();

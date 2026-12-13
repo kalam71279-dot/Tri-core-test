@@ -6,11 +6,6 @@
   <meta name="theme-color" content="#17191b" />
   <title>Tri-Core | Dashboard</title>
   <link rel="stylesheet" href="dashboard.css?v=6" />
-  <style>
-    body.auth-pending .dashboard-main { visibility: hidden; }
-    body.auth-required .dashboard-main { display: none; }
-    body.auth-required .dashboard-topbar > :not(.topbar-actions) { visibility: hidden; }
-  </style>
 </head>
 <body>
   <header class="dashboard-topbar">
@@ -72,7 +67,7 @@
       <button id="new-notebook" class="button button-primary" type="button"><span aria-hidden="true">＋</span> New notebook</button>
       <button id="upload-notebook" class="button button-secondary" type="button"><span aria-hidden="true">↑</span> Upload source</button>
       <input id="source-upload" type="file" accept=".c,.cpp,.java,.h,.hpp,.txt" hidden />
-      <span class="launch-hint">Your work is saved to your account</span>
+      <span id="account-save-hint" class="launch-hint">Sign in to create and sync notebooks</span>
     </section>
 
     <div class="section-heading featured-heading">
@@ -187,7 +182,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js?v=1"></script>
   <script src="supabase-client.js?v=1"></script>
-  <script src="dashboard-auth.js?v=1"></script>
-  <script src="dashboard.js?v=3"></script>
+  <script src="dashboard-auth.js?v=2"></script>
+  <script src="dashboard.js?v=4"></script>
 </body>
 </html>

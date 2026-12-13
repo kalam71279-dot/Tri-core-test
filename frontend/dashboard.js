@@ -36,6 +36,8 @@ setTheme(savedTheme, false);
 themeSelect.addEventListener("change", () => setTheme(themeSelect.value));
 
 function readDrafts() {
+  // Keep account notebooks private until an authenticated cloud query completes.
+  if (!window.TRI_CORE_AUTH_USER) return [];
   if (cloudMode) return [...(cloudDrafts || [])].sort((a, b) => b.modifiedAt - a.modifiedAt);
   const drafts = [];
   const seenLanguages = new Set();
@@ -179,11 +181,15 @@ function renderRecent() {
   });
 
   if (!query && drafts.length === 0) {
-    recentList.appendChild(createEmptyState("No notebooks yet", "Create a notebook and it will appear here for quick access."));
+    recentList.appendChild(window.TRI_CORE_AUTH_USER
+      ? createEmptyState("No notebooks yet", "Create a notebook and it will appear here for quick access.")
+      : createEmptyState("Sign in to view your notebooks", "Your saved work is private to your account and will appear here after you sign in."));
   }
   recentCaption.textContent = query
     ? `${drafts.length} ${drafts.length === 1 ? "result" : "results"}`
-    : allDrafts.length ? "Continue where you left off." : "Your saved work will show up here.";
+    : window.TRI_CORE_AUTH_USER
+      ? allDrafts.length ? "Continue where you left off." : "Your saved work will show up here."
+      : "Sign in to access your saved notebooks.";
 
   allFeatureCards.forEach((card) => {
     const searchable = (card.dataset.search || card.textContent).toLocaleLowerCase();
@@ -194,6 +200,12 @@ function renderRecent() {
 }
 
 async function persistDraft(language, projectName, filename, source) {
+  const client = window.TRI_CORE_SUPABASE_CLIENT;
+  const user = window.TRI_CORE_AUTH_USER;
+  if (!client || !user) {
+    window.TRI_CORE_REQUIRE_AUTH?.("Sign in to create and save notebooks to your account.");
+    throw new Error("Sign in is required to save a notebook.");
+  }
   const notebookId = createNotebookId();
   const draft = {
     language,
@@ -203,10 +215,11 @@ async function persistDraft(language, projectName, filename, source) {
     fileNames: [filename],
     modifiedAt: Date.now(),
   };
-  localStorage.setItem(`${DRAFT_STORAGE_KEY}-notebook-${notebookId}-${language}`, JSON.stringify(draft));
-  const client = window.TRI_CORE_SUPABASE_CLIENT;
-  const user = window.TRI_CORE_AUTH_USER;
-  if (!client || !user) throw new Error("Sign in is required to save a notebook.");
+  try {
+    localStorage.setItem(`${DRAFT_STORAGE_KEY}-notebook-${notebookId}-${language}`, JSON.stringify(draft));
+  } catch (error) {
+    // The account row is authoritative; browser caching is only a recovery aid.
+  }
   const { error } = await client.from("notebooks").insert({
     id: notebookId,
     user_id: user.id,
@@ -219,31 +232,35 @@ async function persistDraft(language, projectName, filename, source) {
 
 function collectLocalDraftDocuments() {
   const documents = [];
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(DRAFT_STORAGE_KEY)) continue;
-    try {
-      const document = JSON.parse(localStorage.getItem(key) || "null");
-      if (!document || (!Array.isArray(document.sources) && typeof document.source !== "string")) continue;
-      const language = LANGUAGES.includes(document.language) ? document.language : "c";
-      const notebookId = String(document.notebookId || `legacy-${key.slice(DRAFT_STORAGE_KEY.length)}-${language}`);
-      const sources = Array.isArray(document.sources) ? document.sources : [document.source || ""];
-      const fileNames = Array.isArray(document.fileNames) ? document.fileNames : [document.filename || `main${EXTENSIONS[language]}`];
-      documents.push({
-        id: notebookId,
-        document: {
-          ...document,
-          notebookId,
-          language,
-          projectName: String(document.projectName || "untitled_project"),
-          sources,
-          fileNames,
-          modifiedAt: Number(document.modifiedAt) || Date.now(),
-        },
-      });
-    } catch (error) {
-      // Ignore malformed browser drafts and import other valid notebooks.
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(DRAFT_STORAGE_KEY)) continue;
+      try {
+        const document = JSON.parse(localStorage.getItem(key) || "null");
+        if (!document || (!Array.isArray(document.sources) && typeof document.source !== "string")) continue;
+        const language = LANGUAGES.includes(document.language) ? document.language : "c";
+        const notebookId = String(document.notebookId || `legacy-${key.slice(DRAFT_STORAGE_KEY.length)}-${language}`);
+        const sources = Array.isArray(document.sources) ? document.sources : [document.source || ""];
+        const fileNames = Array.isArray(document.fileNames) ? document.fileNames : [document.filename || `main${EXTENSIONS[language]}`];
+        documents.push({
+          id: notebookId,
+          document: {
+            ...document,
+            notebookId,
+            language,
+            projectName: String(document.projectName || "untitled_project"),
+            sources,
+            fileNames,
+            modifiedAt: Number(document.modifiedAt) || Date.now(),
+          },
+        });
+      } catch (error) {
+        // Ignore malformed browser drafts and import other valid notebooks.
+      }
     }
+  } catch (error) {
+    // Browser storage is optional; the cloud account remains the source of truth.
   }
   return documents;
 }
@@ -299,6 +316,10 @@ function buildNotebookUrl(language, notebookId) {
 }
 
 function openNewNotebook(language) {
+  if (!window.TRI_CORE_AUTH_USER) {
+    window.TRI_CORE_REQUIRE_AUTH?.("Sign in to create and save notebooks to your account.");
+    return;
+  }
   const notebookId = createNotebookId();
   window.location.href = `index.html?new=1&language=${encodeURIComponent(language)}&notebookId=${encodeURIComponent(notebookId)}`;
 }
@@ -316,6 +337,10 @@ document.getElementById("new-notebook").addEventListener("click", () => {
 });
 
 document.getElementById("upload-notebook").addEventListener("click", () => {
+  if (!window.TRI_CORE_AUTH_USER) {
+    window.TRI_CORE_REQUIRE_AUTH?.("Sign in to upload and save notebooks to your account.");
+    return;
+  }
   document.getElementById("source-upload").click();
 });
 

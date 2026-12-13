@@ -14,7 +14,7 @@
     if (appLoaded) return;
     appLoaded = true;
     const script = document.createElement("script");
-    script.src = "app.js?v=24";
+    script.src = "app.js?v=25";
     script.onerror = () => {
       appLoaded = false;
       gate.hidden = false;

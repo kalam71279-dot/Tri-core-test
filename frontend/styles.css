@@ -69,32 +69,11 @@ body {
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
 }
 
-.logo svg {
-  width: 29px;
-  height: 29px;
-  overflow: visible;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.1;
-}
-
-.logo .logo-electron {
-  fill: #fde68a;
-  stroke: #fff7cc;
-  stroke-width: .8;
-}
-
-.logo .logo-nucleus {
-  fill: #f8fafc;
-  stroke: #bfdbfe;
-  stroke-width: .8;
-}
-
-.logo .logo-code-mark {
-  stroke: #4f46e5;
-  stroke-width: 1.1;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .brand h1 {
@@ -2031,12 +2010,6 @@ body.cell-maximized::before {
 :root[data-theme="dark"] .hl-num { color: #fcd34d; }
 :root[data-theme="dark"] .hl-cmt { color: #6b7280; }
 :root[data-theme="dark"] .hl-prep { color: #f9a8d4; }
-
-:root[data-theme="dark"] .tok-KEYWORD { color: #c4b5fd; }
-:root[data-theme="dark"] .tok-STRING,
-:root[data-theme="dark"] .tok-CHAR { color: #86efac; }
-:root[data-theme="dark"] .tok-NUMBER { color: #fcd34d; }
-:root[data-theme="dark"] .tok-OPERATOR { color: #f9a8d4; }
 
 /* Auto-expanding workspace activity rail */
 .workspace {

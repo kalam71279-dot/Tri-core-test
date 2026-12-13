@@ -1163,7 +1163,6 @@ function renderIR(details, data) {
 }
 
 function renderCompilerDetails(details, data) {
-  renderPipeline(details, data);
   renderTokens(details, data.tokens || [], details.querySelector(".token-filter").value);
   details.querySelector(".ast-tree").innerHTML = data.ast
     ? renderASTNode(data.ast)

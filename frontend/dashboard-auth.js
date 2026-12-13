@@ -52,6 +52,9 @@
     window.TRI_CORE_AUTH_USER = user;
     document.body.classList.toggle("auth-required", !user);
     document.body.classList.remove("auth-pending");
+    byId("account-save-hint").textContent = user
+      ? "Your notebooks sync to your account"
+      : "Sign in to create and sync notebooks";
     setAvatar(avatarButton, user);
     setAvatar(byId("profile-preview"), user);
     byId("profile-menu-label").textContent = user?.email || "Not signed in";
@@ -65,7 +68,6 @@
       byId("profile-email").value = user.email || "";
     }
     document.dispatchEvent(new CustomEvent("tri-core-auth-state", { detail: { user, client } }));
-    if (!user && !dialog.open) dialog.showModal();
   }
 
   function openDialog() {
@@ -74,6 +76,11 @@
     showMessage(client ? "" : "আগে supabase-config.js-এ Supabase project URL ও public key বসান।", client ? "" : "error");
     if (!dialog.open) dialog.showModal();
   }
+
+  window.TRI_CORE_REQUIRE_AUTH = (prompt = "Sign in to create and save notebooks.") => {
+    openDialog();
+    if (!currentUser) showMessage(prompt);
+  };
 
   function setBusy(button, busy, busyText = "Please wait…") {
     if (busy) {

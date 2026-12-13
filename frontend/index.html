@@ -35,7 +35,7 @@
   </section>
   <header class="topbar">
     <a class="brand" href="dashboard.html" title="Back to dashboard" aria-label="Tri-Core dashboard">
-      <div class="logo" aria-hidden="true"><img src="https://github.com/kalam71279-dot/Tri-core-test/blob/main/logo/logo.png?raw=true" alt="" /></div>
+      <div class="logo" aria-hidden="true"><img src="logo.png" alt="" /></div>
       <div>
         <h1>Tri-Core Compiler</h1>
         <p class="subtitle">C &bull; C++ &bull; Java &mdash; 6-Phase Compiler Construction Workbench</p>
@@ -221,13 +221,18 @@
       <summary>Compiler details</summary>
       <section class="output-pane">
         <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="tokens">Tokens <span class="badge badge-tokens">0</span></button>
-          <button class="tab" data-tab="ast">AST Tree</button>
-          <button class="tab" data-tab="symbols">Symbol Table <span class="badge badge-symbols">0</span></button>
+          <button class="tab active" data-tab="pipeline">Pipeline</button>
+          <button class="tab" data-tab="tokens">Lexical / Tokens <span class="badge badge-tokens">0</span></button>
+          <button class="tab" data-tab="ast">Syntax / AST</button>
+          <button class="tab" data-tab="symbols">Semantic / Symbols <span class="badge badge-symbols">0</span></button>
           <button class="tab" data-tab="ir">IR (TAC) &amp; Optimizer</button>
-          <button class="tab" data-tab="assembly">Target Assembly</button>
+          <button class="tab" data-tab="assembly">Codegen / Assembly</button>
         </div>
-        <div class="tab-content active" data-panel="tokens">
+        <div class="tab-content active" data-panel="pipeline">
+          <div class="phase-status-grid" aria-label="Compiler phase status"></div>
+          <div class="phase-diagnostics hidden" role="status"></div>
+        </div>
+        <div class="tab-content" data-panel="tokens">
           <div class="filter-bar"><input type="text" class="token-filter" placeholder="Filter tokens by type or value..." /></div>
           <div class="table-scroll">
             <table class="data-table">

@@ -264,16 +264,23 @@ async function persistDraft(language = langSelect.value) {
     }, { onConflict: "id" });
     if (error) throw error;
     draftStatus.textContent = "Saved to your account";
+    try {
+      const notebookChannel = new BroadcastChannel("tri-core-notebooks");
+      notebookChannel.postMessage({ type: "notebook-saved", notebookId: requestedNotebookId, modifiedAt: document.modifiedAt });
+      notebookChannel.close();
+    } catch (error) {
+      // BroadcastChannel is optional; normal dashboard loading still reads Supabase.
+    }
   }).catch((error) => {
     draftStatus.textContent = `Cloud save failed: ${error.message}`;
   });
   await cloudSaveQueue;
 }
 
-function flushPendingDraft() {
+async function flushPendingDraft() {
   window.clearTimeout(saveDraftTimer);
   saveDraftTimer = null;
-  persistDraft(activeLanguage);
+  await persistDraft(activeLanguage);
 }
 
 function saveDraft(language = langSelect.value) {
@@ -284,11 +291,22 @@ function saveDraft(language = langSelect.value) {
   }, 150);
 }
 
-window.addEventListener("pagehide", flushPendingDraft);
-window.addEventListener("beforeunload", flushPendingDraft);
+window.addEventListener("pagehide", () => { flushPendingDraft(); });
+window.addEventListener("beforeunload", () => { flushPendingDraft(); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushPendingDraft();
 });
+
+// Wait for the final debounced edit to reach Supabase before returning to the dashboard.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest('a[href="dashboard.html"]');
+  if (!link) return;
+  event.preventDefault();
+  flushPendingDraft().finally(() => {
+    window.location.href = "dashboard.html";
+  });
+});
+
 
 function restoreDraft(documentOverride = null) {
   try {

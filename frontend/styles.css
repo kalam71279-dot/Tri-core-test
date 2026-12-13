@@ -397,6 +397,50 @@ select:focus, input[type="text"]:focus {
   display: flex;
 }
 
+.phase-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.phase-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #dadce0;
+  border-radius: 7px;
+  background: #f8f9fa;
+  color: #3c4043;
+  font-size: 12px;
+}
+
+.phase-status-card strong {
+  color: #5f6368;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.phase-status-card.phase-completed {
+  border-color: #b7dfc2;
+  background: #f0faf3;
+}
+
+.phase-status-card.phase-completed strong { color: #188038; }
+.phase-status-card.phase-failed { border-color: #f1b8b5; background: #fceeed; }
+.phase-status-card.phase-failed strong { color: #c5221f; }
+.phase-status-card.phase-running { border-color: #f9cb9c; background: #fff8e8; }
+.phase-status-card.phase-running strong { color: #b06000; }
+
+.phase-diagnostics {
+  padding: 10px 12px;
+  border: 1px solid #f1b8b5;
+  border-radius: 6px;
+  background: #fceeed;
+  color: #8c1d18;
+  font-size: 12px;
+}
+
 .status-banner {
   padding: 10px 14px;
   border-radius: 6px;

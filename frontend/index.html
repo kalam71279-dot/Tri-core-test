@@ -221,18 +221,13 @@
       <summary>Compiler details</summary>
       <section class="output-pane">
         <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="pipeline">Pipeline</button>
-          <button class="tab" data-tab="tokens">Lexical / Tokens <span class="badge badge-tokens">0</span></button>
+          <button class="tab active" data-tab="tokens">Lexical / Tokens <span class="badge badge-tokens">0</span></button>
           <button class="tab" data-tab="ast">Syntax / AST</button>
           <button class="tab" data-tab="symbols">Semantic / Symbols <span class="badge badge-symbols">0</span></button>
           <button class="tab" data-tab="ir">IR (TAC) &amp; Optimizer</button>
           <button class="tab" data-tab="assembly">Codegen / Assembly</button>
         </div>
-        <div class="tab-content active" data-panel="pipeline">
-          <div class="phase-status-grid" aria-label="Compiler phase status"></div>
-          <div class="phase-diagnostics hidden" role="status"></div>
-        </div>
-        <div class="tab-content" data-panel="tokens">
+        <div class="tab-content active" data-panel="tokens">
           <div class="filter-bar"><input type="text" class="token-filter" placeholder="Filter tokens by type or value..." /></div>
           <div class="table-scroll">
             <table class="data-table">

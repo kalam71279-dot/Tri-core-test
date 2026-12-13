@@ -250,6 +250,7 @@ class TestTriCoreCompiler(unittest.TestCase):
         res = compile_and_run(code, "c", optimize=True)
         self.assertTrue(res["success"], res["errors"])
         self.assertEqual(res["output"], "20")
+        self.assertEqual(set(res["phase_status"].values()), {"completed"})
         stats = res["optimization_stats"]
         self.assertGreater(stats["constants_folded"], 0)
         self.assertLess(stats["after_count"], stats["before_count"])
@@ -258,16 +259,23 @@ class TestTriCoreCompiler(unittest.TestCase):
         res = compile_and_run("int main() { int x = @; }", "c")
         self.assertFalse(res["success"])
         self.assertEqual(res["phase_failed"], "lexer")
+        self.assertEqual(res["phase_status"]["lexical"], "failed")
+        self.assertEqual(res["phase_status"]["syntax"], "not-run")
 
     def test_parser_error(self):
         res = compile_and_run("int main() { int x = 5 }", "c")
         self.assertFalse(res["success"])
         self.assertEqual(res["phase_failed"], "parser")
+        self.assertEqual(res["phase_status"]["lexical"], "completed")
+        self.assertEqual(res["phase_status"]["syntax"], "failed")
+        self.assertEqual(res["phase_status"]["semantic"], "not-run")
 
     def test_semantic_undeclared_variable(self):
         res = compile_and_run("int main() { return y; }", "c")
         self.assertFalse(res["success"])
         self.assertEqual(res["phase_failed"], "semantic")
+        self.assertEqual(res["phase_status"]["syntax"], "completed")
+        self.assertEqual(res["phase_status"]["semantic"], "failed")
 
     def test_semantic_break_outside_loop(self):
         res = compile_and_run("int main() { break; return 0; }", "c")

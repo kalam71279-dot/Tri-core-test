@@ -290,7 +290,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushPendingDraft();
 });
 
-function restoreDraft() {
+function restoreDraft(documentOverride = null) {
   try {
     const launchLanguage = LANGUAGE_OPTIONS.has(requestedLanguage) ? requestedLanguage : null;
     if (launchLanguage) {
@@ -303,17 +303,20 @@ function restoreDraft() {
     }
     if (isNewNotebook) return false;
     const draftLanguage = launchLanguage || langSelect.value;
-    const scopedDraft = localStorage.getItem(languageDraftKey(draftLanguage));
-    let savedText = scopedDraft;
-    if (!savedText && requestedNotebookId) {
-      const legacyNotebookText = localStorage.getItem(`${DRAFT_STORAGE_KEY}-notebook-${requestedNotebookId}`);
-      const legacyNotebook = JSON.parse(legacyNotebookText || "null");
-      if (!launchLanguage || legacyNotebook?.language === draftLanguage) savedText = legacyNotebookText;
+    let saved = documentOverride;
+    if (!saved) {
+      const scopedDraft = localStorage.getItem(languageDraftKey(draftLanguage));
+      let savedText = scopedDraft;
+      if (!savedText && requestedNotebookId) {
+        const legacyNotebookText = localStorage.getItem(`${DRAFT_STORAGE_KEY}-notebook-${requestedNotebookId}`);
+        const legacyNotebook = JSON.parse(legacyNotebookText || "null");
+        if (!launchLanguage || legacyNotebook?.language === draftLanguage) savedText = legacyNotebookText;
+      }
+      if (!savedText && !requestedNotebookId && !launchLanguage) {
+        savedText = localStorage.getItem(DRAFT_STORAGE_KEY);
+      }
+      saved = JSON.parse(savedText || "null");
     }
-    if (!savedText && !requestedNotebookId && !launchLanguage) {
-      savedText = localStorage.getItem(DRAFT_STORAGE_KEY);
-    }
-    const saved = JSON.parse(savedText || "null");
     if (!saved || (!Array.isArray(saved.sources) && typeof saved.source !== "string")) return false;
     if (!launchLanguage && LANGUAGE_OPTIONS.has(saved.language)) langSelect.value = saved.language;
     projectNameInput.value = saved.projectName || "untitled_project";
@@ -1372,21 +1375,24 @@ async function initializeWorkbench() {
     window.history.replaceState(window.history.state, "", `${window.location.pathname}?${notebookUrlParams.toString()}`);
   }
 
-  let cloudDocumentFound = false;
+  let cloudDocument = null;
   if (!isNewNotebook) {
     const { data, error } = await client.from("notebooks").select("document").eq("id", requestedNotebookId).maybeSingle();
     if (error) throw new Error(`Cloud notebook storage is unavailable: ${error.message}`);
     if (data?.document) {
-      cloudDocumentFound = true;
-      const document = { ...data.document, notebookId: requestedNotebookId };
-      const storageLanguage = LANGUAGE_OPTIONS.has(document.language) ? document.language : (requestedLanguage || "c");
-      localStorage.setItem(languageDraftKey(storageLanguage), JSON.stringify(document));
+      cloudDocument = { ...data.document, notebookId: requestedNotebookId };
+      const storageLanguage = LANGUAGE_OPTIONS.has(cloudDocument.language) ? cloudDocument.language : (requestedLanguage || "c");
+      try {
+        localStorage.setItem(languageDraftKey(storageLanguage), JSON.stringify(cloudDocument));
+      } catch (error) {
+        // Restore from the cloud document directly when browser storage is unavailable.
+      }
     }
   }
 
-  // Only restore cached contents when the cloud row was confirmed for this user.
+  // Restore account data only from the cloud row confirmed by Supabase RLS.
   // Browser storage is shared across accounts on the same device.
-  const hasRestoredDraft = cloudDocumentFound ? restoreDraft() : false;
+  const hasRestoredDraft = cloudDocument ? restoreDraft(cloudDocument) : false;
   activeLanguage = langSelect.value;
   if (!hasRestoredDraft) {
     activeEditor = editor;
@@ -1398,7 +1404,7 @@ async function initializeWorkbench() {
   }
   renderFileList();
   activeEditor.focus();
-  if (!cloudDocumentFound) await persistDraft(activeLanguage);
+  if (!cloudDocument) await persistDraft(activeLanguage);
   if (isNewNotebook) {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("new");
